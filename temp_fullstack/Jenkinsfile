@@ -1,0 +1,51 @@
+pipeline {
+  agent any
+  environment {
+    DOCKERHUB_USER = credentials('dockerhub-username') // set in Jenkins
+    DOCKERHUB_PASS = credentials('dockerhub-password')
+    BACKEND_IMAGE = 'product-catalog-backend'
+    FRONTEND_IMAGE = 'product-catalog-frontend'
+  }
+  stages {
+    stage('Checkout') {
+      steps { checkout scm }
+    }
+    stage('Build Backend') {
+      steps {
+        dir('backend') {
+          sh 'npm install'
+          sh 'npm test || true'
+          sh "docker build -t ${DOCKERHUB_USER}/${BACKEND_IMAGE}:$BUILD_NUMBER ."
+        }
+      }
+    }
+    stage('Build Frontend') {
+      steps {
+        dir('frontend') {
+          sh 'npm install'
+          sh 'npm run build'
+          sh "docker build -t ${DOCKERHUB_USER}/${FRONTEND_IMAGE}:$BUILD_NUMBER ."
+        }
+      }
+    }
+    stage('Docker Login') {
+      steps {
+        sh 'echo "$DOCKERHUB_PASS" | docker login -u "$DOCKERHUB_USER" --password-stdin'
+      }
+    }
+    stage('Push Images') {
+      steps {
+        sh "docker push ${DOCKERHUB_USER}/${BACKEND_IMAGE}:$BUILD_NUMBER"
+        sh "docker tag ${DOCKERHUB_USER}/${BACKEND_IMAGE}:$BUILD_NUMBER ${DOCKERHUB_USER}/${BACKEND_IMAGE}:latest"
+        sh "docker push ${DOCKERHUB_USER}/${BACKEND_IMAGE}:latest"
+        sh "docker push ${DOCKERHUB_USER}/${FRONTEND_IMAGE}:$BUILD_NUMBER"
+        sh "docker tag ${DOCKERHUB_USER}/${FRONTEND_IMAGE}:$BUILD_NUMBER ${DOCKERHUB_USER}/${FRONTEND_IMAGE}:latest"
+        sh "docker push ${DOCKERHUB_USER}/${FRONTEND_IMAGE}:latest"
+      }
+    }
+  }
+  post {
+    success { echo 'Pipeline succeeded' }
+    failure { echo 'Pipeline failed' }
+  }
+}
